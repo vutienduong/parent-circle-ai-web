@@ -1,14 +1,11 @@
 import axios from 'axios'
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3003'
-
 // Create axios instance with default config
 const api = axios.create({
-  baseURL: `${API_BASE_URL}/api/v1`,
+  baseURL: '/api/v1',
   headers: {
     'Content-Type': 'application/json',
   },
-  withCredentials: true,
 })
 
 // Request interceptor to add auth token
@@ -34,7 +31,6 @@ api.interceptors.response.use(
       // Clear auth token on unauthorized
       localStorage.removeItem('auth_token')
       // Redirect to login page
-      console.error('401 Unauthorized detected:', error.response)
       window.location.href = '/auth/login'
     }
     return Promise.reject(error)

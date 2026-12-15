@@ -20,9 +20,8 @@ export default function LoginPage() {
     setError('')
 
     try {
-      console.log('Attempting login with:', formData.email)
       
-      const response = await fetch('http://localhost:3003/api/v1/login', {
+      const response = await fetch('/api/v1/login', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -33,11 +32,9 @@ export default function LoginPage() {
         })
       })
 
-      console.log('Login response status:', response.status)
 
       if (response.ok) {
         const result = await response.json()
-        console.log('Login successful:', result)
         
         // Save token
         if (result.token) {
@@ -48,11 +45,9 @@ export default function LoginPage() {
         }
       } else {
         const errorData = await response.json().catch(() => ({}))
-        console.log('Login error:', errorData)
         setError(errorData.error || 'Đăng nhập thất bại. Vui lòng thử lại.')
       }
-    } catch (err: any) {
-      console.error('Login error:', err)
+    } catch {
       setError('Lỗi kết nối. Vui lòng thử lại.')
     } finally {
       setLoading(false)

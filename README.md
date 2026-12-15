@@ -79,7 +79,7 @@ npm install --legacy-peer-deps
 2. Configure environment variables:
 ```bash
 # Create .env.local file
-NEXT_PUBLIC_API_URL=http://localhost:3003/api/v1
+PARENTCIRCLE_API_ORIGIN=http://127.0.0.1:3003
 ```
 
 3. Start development server:
@@ -105,7 +105,9 @@ npm start
 
 ## API Integration
 
-The frontend communicates with the Rails backend via REST API:
+The browser calls same-origin `/api/v1` routes; the server forwards only known ParentCircle endpoints to the configured Rails origin. No localhost address is embedded in browser requests. Without a server origin, requests return an explicit unavailable result. On an isolated hosted Preview, set server-only `PARENTCIRCLE_API_ORIGIN` to the verified **HTTPS** Rails QA origin (no path or credentials). Loopback is accepted only for explicit local development (the app uses port 3002; Rails can use 3003). No hosted Rails origin is assumed. Use Rails [draft #2](https://github.com/vutienduong/parent-circle-ai-api/pull/2) and synthetic data only; verify sign-in, unavailable, fallback and real-provider statuses separately. Do not send real family or child information in QA.
+
+Route groups:
 
 ### Authentication
 - `POST /api/v1/users` - Register new user
@@ -190,7 +192,7 @@ export default Component;
 ```tsx
 import axios from 'axios';
 
-const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3003/api/v1';
+const API_URL = '/api/v1';
 
 const api = axios.create({
   baseURL: API_URL,
@@ -254,8 +256,8 @@ api.interceptors.request.use((config) => {
 ## Testing
 
 ```bash
-# Unit tests (coming soon)
-npm run test
+# Offline routing/response fixture tests (Node 18+)
+node --test tests/parentcircle-proxy.test.mjs
 
 # E2E tests (coming soon)
 npm run test:e2e
@@ -269,7 +271,7 @@ npm run test:e2e
 - **Solution**: Use `npm install --legacy-peer-deps`
 
 **Issue**: API calls fail with CORS error
-- **Solution**: Ensure backend CORS is configured to allow `http://localhost:3002`
+- **Solution**: Configure the server-side `PARENTCIRCLE_API_ORIGIN`. The browser only calls its own origin.
 
 **Issue**: Authentication token expires
 - **Solution**: Tokens expire after 24 hours. User must log in again.
@@ -281,7 +283,7 @@ npm run test:e2e
 
 ```bash
 # .env.local
-NEXT_PUBLIC_API_URL=http://localhost:3003/api/v1
+PARENTCIRCLE_API_ORIGIN=http://127.0.0.1:3003
 NEXT_PUBLIC_APP_NAME=ParentCircle
 ```
 
@@ -290,7 +292,7 @@ NEXT_PUBLIC_APP_NAME=ParentCircle
 ### Vercel (Recommended)
 1. Connect GitHub repository to Vercel
 2. Set environment variables in Vercel dashboard
-3. Deploy automatically on push to main branch
+3. Do not deploy this draft to production. Verify web and Rails together in an isolated Preview first.
 
 ### Docker
 ```bash

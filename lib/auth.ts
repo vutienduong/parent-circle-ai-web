@@ -34,7 +34,6 @@ export const getAuthHeaders = (): Record<string, string> => {
 }
 
 export const handleAuthError = (router: any): void => {
-  console.log('Authentication failed, clearing token and redirecting');
   removeAuthToken();
   router.push('/auth/login');
 }
@@ -50,15 +49,12 @@ export const authenticatedFetch = async (
     ...options.headers
   };
 
-  console.log('Making authenticated request to:', url);
-  console.log('Headers:', headers);
 
   const response = await fetch(url, {
     ...options,
     headers
   });
 
-  console.log('Response status:', response.status);
 
   // Handle authentication errors
   if (response.status === 401 && router) {
