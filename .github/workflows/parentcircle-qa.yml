@@ -1,0 +1,58 @@
+name: ParentCircle isolated web + Rails QA
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/parentcircle-qa.yml'
+      - 'scripts/qa-parentcircle-*'
+      - 'app/api/v1/**'
+      - 'lib/parentcircle-*.mjs'
+      - 'lib/parentchat-*.mjs'
+      - 'tests/parentcircle-proxy.test.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  synthetic:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: parentcircle_qa
+          POSTGRES_PASSWORD: local-fixture-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U parentcircle_qa"
+          --health-interval 3s --health-timeout 3s --health-retries 12
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Fetch exact public Rails draft, excluding credential files
+        shell: bash
+        run: |
+          git init .qa-rails
+          git -C .qa-rails remote add origin https://github.com/vutienduong/parent-circle-ai-api.git
+          git -C .qa-rails sparse-checkout set --no-cone '/*' '!/.env*' '!/config/master.key' '!/config/credentials.yml.enc' '!/config/credentials/*'
+          git -C .qa-rails fetch --depth 1 origin b1d9919bee6dab20a12e0bc3760b89078423bbc0
+          git -C .qa-rails checkout --detach FETCH_HEAD
+          test "$(git -C .qa-rails rev-parse HEAD)" = "b1d9919bee6dab20a12e0bc3760b89078423bbc0"
+          test ! -e .qa-rails/config/master.key
+          test ! -e .qa-rails/config/credentials.yml.enc
+      - uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973
+        with:
+          ruby-version: '3.3.8'
+          working-directory: .qa-rails
+          bundler-cache: true
+      - run: npm ci --legacy-peer-deps
+      - run: node --test tests/parentcircle-proxy.test.mjs
+      - run: bash scripts/qa-parentcircle-offline.sh .qa-rails

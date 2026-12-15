@@ -263,6 +263,12 @@ node --test tests/parentcircle-proxy.test.mjs
 npm run test:e2e
 ```
 
+### Isolated Rails + Next smoke
+
+From a machine with Ruby 3.3.8, Node 22, and a **dedicated disposable** local PostgreSQL running as fixture role `parentcircle_qa`, run `bash scripts/qa-parentcircle-offline.sh /path/to/credential-free-rails-checkout`. For local use, explicitly start a disposable Postgres instance on loopback (default 5432; override via `PARENTCIRCLE_QA_POSTGRES_PORT`), fixture password `local-fixture-only`, and install both repos' dependencies. Never point this at a shared or production database. The script creates a randomly named QA database, refuses Rails credential/dotenv files, leaves OpenAI disabled, uses signed synthetic users, and performs only loopback requests. The attached GitHub workflow provides the disposable Postgres fixture automatically; no protected variables or model tests are involved.
+
+It checks no-backend 503, backend connected status, authenticated profile and validation, chat fallback provenance, and separate stored records for two synthetic users. It does not claim an OpenAI call or live deployment.
+
 ## Troubleshooting
 
 ### Common Issues
