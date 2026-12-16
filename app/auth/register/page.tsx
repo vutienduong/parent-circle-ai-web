@@ -30,9 +30,8 @@ export default function RegisterPage() {
     }
 
     try {
-      console.log('Attempting registration with:', formData.email)
       
-      const response = await fetch('http://localhost:3003/api/v1/register', {
+      const response = await fetch('/api/v1/register', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -47,11 +46,9 @@ export default function RegisterPage() {
         })
       })
 
-      console.log('Registration response status:', response.status)
 
       if (response.ok) {
         const result = await response.json()
-        console.log('Registration successful:', result)
         
         // Save token
         if (result.token) {
@@ -62,11 +59,9 @@ export default function RegisterPage() {
         }
       } else {
         const errorData = await response.json().catch(() => ({}))
-        console.log('Registration error:', errorData)
         setError(errorData.error || 'Đăng ký thất bại. Vui lòng thử lại.')
       }
-    } catch (err: any) {
-      console.error('Registration error:', err)
+    } catch {
       setError('Lỗi kết nối. Vui lòng thử lại.')
     } finally {
       setLoading(false)

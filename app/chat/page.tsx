@@ -2,7 +2,8 @@
 
 import { useState, useRef, useEffect } from 'react'
 import Link from 'next/link'
-import { chatAPI } from '@/lib/api'
+import { getAuthToken, removeAuthToken } from '@/lib/auth'
+import { parseParentChatReply } from '@/lib/parentchat-reply.mjs'
 
 interface Message {
   id: string
@@ -10,20 +11,37 @@ interface Message {
   role: 'user' | 'assistant'
   timestamp: Date
   helpful?: boolean
+  source?: 'openai' | 'fallback'
 }
 
 export default function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([
     {
       id: '1',
-      content: 'Xin chào! Tôi là ParentChat AI 🤖, trợ lý thông minh chuyên về nuôi dạy con của ParentCircle.\n\nTôi có thể giúp bạn:\n• Giải đáp thắc mắc về chăm sóc trẻ\n• Tư vấn dinh dưỡng và sức khỏe\n• Gợi ý hoạt động giáo dục\n• Kết nối với cộng đồng phù hợp\n\nBạn có câu hỏi gì về việc nuôi dạy con không? 😊',
+      content: 'Chào bạn! Bạn có thể hỏi ParentChat về hoạt động học hoặc sinh hoạt gia đình. Đừng gửi tên, địa chỉ, thông tin sức khỏe hay dữ liệu riêng tư của trẻ. ParentChat không thay thế chuyên gia y tế.',
       role: 'assistant',
       timestamp: new Date()
     }
   ])
   const [inputMessage, setInputMessage] = useState('')
   const [isLoading, setIsLoading] = useState(false)
-  const [sessionId] = useState(() => `session_${Date.now()}`)
+  const [service, setService] = useState<'checking' | 'configured' | 'unavailable'>('checking')
+  const [feedback, setFeedback] = useState<{ text: string; signIn?: boolean } | null>(null)
+  const sessionId = useRef<string | null>(null)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch('/api/v1/chat/status', { cache: 'no-store', signal: controller.signal })
+      .then(async response => {
+        const data = response.ok ? await response.json() : null
+        if (!controller.signal.aborted) setService(data?.configured === true ? 'configured' : 'unavailable')
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setService('unavailable')
+      })
+    return () => controller.abort()
+  }, [])
+
   const messagesEndRef = useRef<HTMLDivElement>(null)
 
   const scrollToBottom = () => {
@@ -35,128 +53,47 @@ export default function ChatPage() {
   }, [messages])
 
   const handleSendMessage = async () => {
-    if (!inputMessage.trim() || isLoading) return
+    const question = inputMessage.trim()
+    if (!question || isLoading || service !== 'configured') return
 
-    const userMessage: Message = {
-      id: Date.now().toString(),
-      content: inputMessage,
-      role: 'user',
-      timestamp: new Date()
+    const token = getAuthToken()
+    if (!token) {
+      setFeedback({ text: 'Bạn cần đăng nhập để gửi câu hỏi.', signIn: true })
+      return
     }
 
-    setMessages(prev => [...prev, userMessage])
+    sessionId.current ??= crypto.randomUUID()
+    setFeedback(null)
     setInputMessage('')
+    setMessages(prev => [...prev, {
+      id: crypto.randomUUID(), content: question, role: 'user', timestamp: new Date()
+    }])
     setIsLoading(true)
 
     try {
-      // Use real API instead of mock response
-      const response = await chatAPI.sendMessage(inputMessage, sessionId)
-      
-      const aiMessage: Message = {
-        id: (Date.now() + 1).toString(),
-        content: response.data.data.ai_response,
-        role: 'assistant',
-        timestamp: new Date()
+      const response = await fetch('/api/v1/chat/query', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+        body: JSON.stringify({ message: question, session_id: sessionId.current })
+      })
+      if (response.status === 401) {
+        removeAuthToken()
+        setFeedback({ text: 'Phiên đăng nhập đã hết hạn. Câu hỏi chưa được xử lý.', signIn: true })
+        return
       }
-
-      setMessages(prev => [...prev, aiMessage])
-    } catch (error) {
-      console.error('Error sending message:', error)
-      
-      // Enhanced fallback with more intelligent responses
-      await new Promise(resolve => setTimeout(resolve, 1500))
-      
-      const getSmartResponse = (question: string) => {
-        const lowerQuestion = question.toLowerCase()
-        
-        if (lowerQuestion.includes('ngủ') || lowerQuestion.includes('sleep')) {
-          return `🌙 **Về vấn đề giấc ngủ của bé:**
-
-Dựa trên câu hỏi của bạn, tôi gợi ý một số phương pháp hiệu quả:
-
-• **Thiết lập thói quen:** Tạo rutine ngủ cố định (tắm → đọc sách → ru ngủ)
-• **Môi trường phù hợp:** Phòng tối, mát mẻ, yên tĩnh
-• **Thời gian phù hợp:** Trẻ 0-3 tháng ngủ 14-17h/ngày, 4-11 tháng ngủ 12-15h/ngày
-
-💡 **Bạn có thể tham gia nhóm ["Sleep Training Việt Nam"](/communities) để chia sẻ kinh nghiệm với 2,847 phụ huynh khác!**`
-        }
-        
-        if (lowerQuestion.includes('ăn') || lowerQuestion.includes('dinh dưỡng') || lowerQuestion.includes('thực đơn')) {
-          return `🍎 **Về dinh dưỡng cho bé:**
-
-Tôi hiểu mối quan tâm của bạn về chế độ ăn cho con. Đây là những nguyên tắc cơ bản:
-
-• **0-6 tháng:** Chỉ cho bú mẹ hoặc sữa công thức
-• **6-12 tháng:** Bắt đầu ăn dặm với rau củ, trái cây nghiền
-• **12+ tháng:** Ăn cùng gia đình với thực phẩm phù hợp
-
-📚 **Thực đơn mẫu theo độ tuổi:**
-- 6-8 tháng: Cháo loãng, rau củ nghiền
-- 9-11 tháng: Cháo đặc, thịt cá xay nhuyễn
-- 12+ tháng: Cơm mềm, thực phẩm finger food
-
-💡 **Tham gia nhóm ["Dinh dưỡng cho bé yêu"](/communities) với 3,200 thành viên để có thêm công thức nấu ăn!**`
-        }
-        
-        if (lowerQuestion.includes('giáo dục') || lowerQuestion.includes('học') || lowerQuestion.includes('phát triển')) {
-          return `📚 **Về giáo dục sớm cho trẻ:**
-
-Giáo dục sớm rất quan trọng cho sự phát triển toàn diện của bé:
-
-• **0-2 tuổi:** Kích thích giác quan qua âm thanh, màu sắc, xúc giác
-• **2-4 tuổi:** Phát triển ngôn ngữ, kỹ năng vận động tinh
-• **4-6 tuổi:** Chuẩn bị cho việc học chữ số, kỹ năng xã hội
-
-🎨 **Hoạt động gợi ý:**
-- Đọc sách cùng bé mỗi ngày
-- Chơi đồ chơi xếp hình, ghép puzzle
-- Hoạt động nghệ thuật: vẽ, nặn đất sét
-
-💡 **Khám phá nhóm ["Hoạt động giáo dục sớm"](/communities) với 1,567 phụ huynh tại TP.HCM!**`
-        }
-        
-        if (lowerQuestion.includes('sức khỏe') || lowerQuestion.includes('bệnh') || lowerQuestion.includes('khám')) {
-          return `🏥 **Về sức khỏe trẻ em:**
-
-Sức khỏe của con luôn là ưu tiên hàng đầu của phụ huynh:
-
-• **Khám định kỳ:** Theo lịch tiêm chủng và khám sức khỏe
-• **Dấu hiệu cần lưu ý:** Sốt cao, khó thở, ăn uống kém
-• **Phòng bệnh:** Vệ sinh tay, dinh dưỡng đủ, vận động
-
-⚠️ **Khi nào cần đến bác sĩ ngay:**
-- Sốt trên 39°C ở trẻ dưới 3 tháng
-- Khó thở, thở nhanh bất thường
-- Tiêu chảy kéo dài với dấu hiệu mất nước
-
-💡 **Tham gia nhóm ["Sức khỏe trẻ em"](/communities) có sự tham gia của các bác sĩ nhi khoa uy tín!**`
-        }
-        
-        // Default response
-        return `🤔 **Cảm ơn bạn đã chia sẻ!**
-
-Đây là một câu hỏi rất hay về nuôi dạy con. Dựa trên kinh nghiệm của cộng đồng ParentCircle:
-
-• Mỗi trẻ đều có đặc điểm riêng, hãy quan sát và thấu hiểu con
-• Kiên nhẫn và nhất quán trong cách nuôi dạy
-• Không ngần ngại tìm kiếm sự hỗ trợ khi cần
-
-💡 **Gợi ý:** Bạn có thể tham gia các nhóm thảo luận phù hợp trên ParentCircle để:
-- Chia sẻ kinh nghiệm với phụ huynh khác
-- Nhận lời khuyên từ chuyên gia
-- Cập nhật kiến thức nuôi dạy con mới nhất
-
-🔗 **[Khám phá cộng đồng](/communities)** với hơn 200 nhóm thảo luận chuyên đề!`
+      if (response.status === 503) {
+        setService('unavailable')
+        return
       }
-
-      const aiMessage: Message = {
-        id: (Date.now() + 1).toString(),
-        content: getSmartResponse(inputMessage),
-        role: 'assistant',
-        timestamp: new Date()
-      }
-
-      setMessages(prev => [...prev, aiMessage])
+      const reply = response.ok ? parseParentChatReply(await response.json()) : null
+      if (!reply) throw new Error('No verified chat reply')
+      setMessages(prev => [...prev, {
+        id: crypto.randomUUID(), content: reply.text, source: reply.source,
+        role: 'assistant', timestamp: new Date()
+      }])
+    } catch {
+      setFeedback({ text: 'Chưa nhận được câu trả lời xác thực. ParentChat không tự tạo câu trả lời dự phòng.' })
     } finally {
       setIsLoading(false)
     }
@@ -185,9 +122,12 @@ Sức khỏe của con luôn là ưu tiên hàng đầu của phụ huynh:
   }
 
   const handleNewChat = () => {
+    if (isLoading) return
+    sessionId.current = null
+    setFeedback(null)
     setMessages([{
       id: '1',
-      content: 'Xin chào! Tôi là ParentChat AI 🤖, trợ lý thông minh chuyên về nuôi dạy con của ParentCircle.\n\nTôi có thể giúp bạn:\n• Giải đáp thắc mắc về chăm sóc trẻ\n• Tư vấn dinh dưỡng và sức khỏe\n• Gợi ý hoạt động giáo dục\n• Kết nối với cộng đồng phù hợp\n\nBạn có câu hỏi gì về việc nuôi dạy con không? 😊',
+      content: 'Chào bạn! Bạn có thể hỏi ParentChat về hoạt động học hoặc sinh hoạt gia đình. Đừng gửi tên, địa chỉ, thông tin sức khỏe hay dữ liệu riêng tư của trẻ. ParentChat không thay thế chuyên gia y tế.',
       role: 'assistant',
       timestamp: new Date()
     }])
@@ -197,12 +137,12 @@ Sức khỏe của con luôn là ưu tiên hàng đầu của phụ huynh:
   const suggestedQuestions = [
     {
       icon: '😴',
-      text: 'Con tôi khó ngủ, phải làm sao?',
+      text: 'Làm sao để tạo thói quen đọc truyện buổi tối?',
       category: 'Giấc ngủ'
     },
     {
       icon: '🍎',
-      text: 'Thực đơn ăn dặm cho bé 6 tháng',
+      text: 'Ý tưởng chuẩn bị bữa ăn cùng gia đình',
       category: 'Dinh dưỡng'
     },
     {
@@ -212,8 +152,8 @@ Sức khỏe của con luôn là ưu tiên hàng đầu của phụ huynh:
     },
     {
       icon: '🤒',
-      text: 'Bé sốt và quấy khóc, cần làm gì?',
-      category: 'Sức khỏe'
+      text: 'Trò chơi đơn giản cho cả gia đình',
+      category: 'Hoạt động'
     }
   ]
 
@@ -234,6 +174,7 @@ Sức khỏe của con luôn là ưu tiên hàng đầu của phụ huynh:
           <div className="flex items-center space-x-3">
             <button
               onClick={handleNewChat}
+              disabled={isLoading}
               className="p-2 text-gray-600 hover:text-gray-900 hover:bg-gray-100 rounded-lg transition-colors"
               title="Cuộc trò chuyện mới"
             >
@@ -300,7 +241,8 @@ Sức khỏe của con luôn là ưu tiên hàng đầu của phụ huynh:
                       ? 'bg-blue-600 text-white'
                       : 'bg-gray-100 text-gray-900'
                   }`}>
-                    <div className="whitespace-pre-wrap">{message.content}</div>
+                    {message.source === 'fallback' && <p className="mb-1 text-xs font-semibold text-amber-800">Gợi ý có sẵn · Không phải AI</p>}
+                    <div className="whitespace-pre-wrap break-words">{message.content}</div>
                     <div className={`text-xs mt-2 ${
                       message.role === 'user' ? 'text-blue-100' : 'text-gray-500'
                     }`}>
@@ -356,6 +298,12 @@ Sức khỏe của con luôn là ưu tiên hàng đầu của phụ huynh:
             <div ref={messagesEndRef} />
           </div>
 
+          <div aria-live="polite" className="px-4">
+            {service === 'checking' && <p className="text-sm text-gray-500">Đang kiểm tra cấu hình ParentChat…</p>}
+            {service === 'unavailable' && <p className="text-sm text-amber-800">ParentChat chưa kết nối được với máy chủ. Không gửi câu hỏi và không hiện câu trả lời mẫu.</p>}
+            {feedback && <p className="text-sm text-amber-800">{feedback.text} {feedback.signIn && <Link className="underline" href="/auth/login">Đăng nhập</Link>}</p>}
+          </div>
+
           {/* Input */}
           <div className="border-t border-gray-200 p-4">
             <div className="flex space-x-3">
@@ -366,11 +314,12 @@ Sức khỏe của con luôn là ưu tiên hàng đầu của phụ huynh:
                 placeholder="Hỏi tôi về nuôi dạy con... (Enter để gửi, Shift+Enter để xuống dòng)"
                 className="flex-1 px-4 py-3 border border-gray-300 rounded-xl focus:ring-2 focus:ring-blue-500 focus:border-transparent resize-none max-h-32"
                 rows={1}
-                disabled={isLoading}
+                disabled={isLoading || service !== 'configured'}
+                maxLength={2000}
               />
               <button
                 onClick={handleSendMessage}
-                disabled={!inputMessage.trim() || isLoading}
+                disabled={!inputMessage.trim() || isLoading || service !== 'configured'}
                 className="px-6 py-3 bg-blue-600 text-white rounded-xl hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center space-x-2"
               >
                 <span>📤</span>
@@ -382,16 +331,9 @@ Sức khỏe của con luôn là ưu tiên hàng đầu của phụ huynh:
 
         {/* Footer Info */}
         <div className="mt-6 text-center text-sm text-gray-500">
-          <div className="flex items-center justify-center space-x-4">
-            <span>⚡ Phản hồi nhanh</span>
-            <span>🔒 Bảo mật thông tin</span>
-            <span>🎯 Tư vấn chuyên nghiệp</span>
-          </div>
-          <p className="mt-2">
-            Được hỗ trợ bởi AI và cộng đồng 12,000+ phụ huynh Việt Nam
-          </p>
+          <p>Không nhập thông tin riêng tư của trẻ. ParentChat không dùng để chẩn đoán hoặc tư vấn y tế.</p>
         </div>
       </div>
     </div>
   )
-} 
+}

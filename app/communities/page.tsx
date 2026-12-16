@@ -60,7 +60,7 @@ export default function CommunitiesPage() {
   const fetchStats = async () => {
     try {
       setStatsLoading(true)
-      const response = await fetch('http://localhost:3003/api/v1/dashboard/stats', {
+      const response = await fetch('/api/v1/dashboard/stats', {
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('auth_token')}`,
           'Content-Type': 'application/json'

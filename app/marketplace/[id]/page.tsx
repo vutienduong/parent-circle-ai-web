@@ -44,7 +44,7 @@ export default function MarketplaceItemDetailPage() {
         console.log('Fetching marketplace item:', params.id) // Debug log
         
         const response = await authenticatedFetch(
-          `http://localhost:3003/api/v1/marketplace_items/${params.id}`,
+          `/api/v1/marketplace_items/${params.id}`,
           {},
           router
         )

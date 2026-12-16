@@ -44,7 +44,7 @@ export default function CommunityDetailPage() {
         console.log('Fetching community:', params.id) // Debug log
         
         const response = await authenticatedFetch(
-          `http://localhost:3003/api/v1/communities/${params.id}`,
+          `/api/v1/communities/${params.id}`,
           {},
           router
         )
@@ -76,7 +76,7 @@ export default function CommunityDetailPage() {
   const handleJoinCommunity = async () => {
     try {
               const token = localStorage.getItem('auth_token')
-      const response = await fetch(`http://localhost:3003/api/v1/communities/${params.id}/join`, {
+      const response = await fetch(`/api/v1/communities/${params.id}/join`, {
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${token}`,

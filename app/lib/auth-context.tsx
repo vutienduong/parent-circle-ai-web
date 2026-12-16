@@ -51,10 +51,8 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       const response = await authAPI.getCurrentUser()
       setUser(response.data.user || response.data)
     } catch (error: any) {
-      console.log('Failed to fetch current user:', error)
       // If token is invalid, clear everything
       if (error?.response?.status === 401) {
-        console.log('Token is invalid, clearing auth state')
         localStorage.removeItem('auth_token')
         setToken(null)
         setUser(null)
